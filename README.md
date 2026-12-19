@@ -1,95 +1,185 @@
-# 🏬 YELP ACADEMIC LAKEHOUSE
-A production-grade, distributed data lakehouse built on **Databricks**, **Unity Catalog**, and **Delta Lake**. This project ingests, validates, cleans, and models over **7 million core customer reviews**, **2 million user profiles**, and **13 million check-in timestamps** from the Yelp Academic Dataset into an analytical Gold layer optimized for BI reporitng.
+# 📊 Yelp Academic Lakehouse
+
+A distributed data engineering project built using **Databricks**, **Apache Spark**, **Unity Catalog**, and **Delta Lake**.
+
+The project processes the Yelp Academic Dataset through a **Medallion Architecture**, transforming raw JSON data into governed, analytics-ready Gold tables.
+
+It handles approximately:
+- **6.99 million** customer reviews
+- **1.98 million** user profiles
+- **13.35 million** check-in timestamp events
+- **150,346** businesses
+
+The pipeline includes structured ingestion, quarantine handling, data transformation, quality validation, analytical modeling, and Databricks Jobs orchestration.
 
 ---
 
 ## 🏗️ Architecture Overview
-The pipeline follows the industry-standard **Medallion Architecture** pattern, leveraging **Unity Catalog** for centralized governance and asset registration:
 
-                       ┌────────────────────────────────────────┐
-                       │   Raw Unstructured Datasets (JSON)     │
-                       └───────────────────┬────────────────────┘
-                                           │
-                                           ▼
-     BRONZE LAYER      ┌────────────────────────────────────┐
-     Ingestion &       │      bronze_<entity> Tables        │
-     Data Integrity    └─────────┬────────────────┬─────────┘
-                                 │                │
-                          Valid Records       Invalid / Null
-                                 │                │
-                                 ▼                ▼
-     SILVER LAYER      ┌────────────────┐   ┌─────────────┐
-     Cleaning &        │ silver_<entity>│   │  bronze_    │
-     Exploding         └───────┬────────┘   │ quarantine  │
-                               │            └─────────────┘
-                               ▼
-     GOLD LAYER        ┌────────────────────────────────────┐
-     Star Schema       │  gold_fact_business_performance    │
-     Analytics         │  gold_fact_user_engagement         │
-                       └────────────────────────────────────┘
+The project follows the Medallion Architecture pattern:
 
----
+![yelp_datalakehouse_architecture](./assets/architecture.png)
 
-## 📏 Scale & Data Volume Highlights
+### 🥉 Bronze Layer — Ingestion
+- Reads raw Yelp JSON files using explicitly defined PySpark schemas.
+- Separates valid records from records failing key validation.
+- Stores invalid records in dedicated quarantine tables.
+- Preserves source data types and original structures where appropriate.
 
-| Layer | Entity | Ingested / Processed Volume | Engineering Transformation |
-| :--- | :--- | :--- | :--- |
-| **Bronze** | `review` | 7,000,280 Rows | Strict Struct Schema Enforcement, Quarantine Routing |
-| **Bronze** | `user` | 1,987,897 Rows | Structural validation & Null-bound Quarantine |
-| **Silver** | `checkin` | 13,356,875 Rows | Array tokenization & `EXPLODE()` timestamp unnesting |
-| **Silver** | `business` | 150,346 Rows | String splitting into array structures (`category_array`) |
-| **Gold** | `business_performance` | 7,000,280 Rows | Spark SQL CTE Aggregation + `LEFT JOIN` Fact Driver |
-| **Gold** | `user_engagement` | 7,000,280 Rows | User Demographics + CTE Tip aggregations |
+### 🥈 Silver Layer — Transformation
+- Parses string fields into appropriate data types.
+- Normalizes column names and adds processing metadata.
+- Splits and explodes check-in timestamps into individual records.
+- Converts business categories into array structures.
+- Produces cleaned, analytics-ready Delta tables.
+
+### 🥇 Gold Layer — Analytics
+Two analytical fact tables are created using Spark SQL:
+
+| Gold Table | Grain | Description |
+| :--- | :--- | :--- |
+| `fact_business_performance` | One row per review | Combines review and business attributes with aggregated business check-ins. |
+| `fact_user_engagement` | One row per review | Combines review and user attributes with aggregated user-business tip counts. |
+
+Both tables preserve the review-level grain through pre-aggregation and `LEFT JOIN` operations.
 
 ---
 
-## ⚙️ Tech Stack & Key Concepts
-* **Engine:** Apache Spark 3.x / PySpark, Spark SQL
-* **Platform:** Databricks Community Edition
-* **Governance & Storage:** Databricks Unity Catalog, Delta Lake ('saveAsTable')
-* **Design Patterns:** Medallion Architecture (Bronze/Silver/Gold), CTE Pre-Aggregation, Quarantine Design Pattern, Relational Star Schema Data Modeling
+## 📈 Data Volume
+
+| Layer | Table | Records |
+| :--- | :--- | :--- |
+| **Bronze** | `review` | 6,990,280 |
+| **Bronze** | `user` | 1,987,897 |
+| **Bronze** | `tip` | 908,915 |
+| **Bronze** | `business` | 150,346 |
+| **Bronze** | `checkin` | 131,930 |
+| **Silver** | `review` | 6,990,280 |
+| **Silver** | `user` | 1,987,897 |
+| **Silver** | `tip` | 908,915 |
+| **Silver** | `business` | 150,346 |
+| **Silver** | `checkin` | 13,356,875 |
+| **Gold** | `fact_business_performance` | 6,990,280 |
+| **Gold** | `fact_user_engagement` | 6,990,280 |
 
 ---
 
-## 📁 Pipeline Layers Breakdown
-### 1.Bronze Layer (Ingestion & Quarantine)
-* **Goal:** Ingest raw multi-gigabyte JSON files quickly and safely while catching corrupt records.
-* **Key Implementation:**
-    * Bypassed `inferSchema=True` overhead by defining hardcoded `StructType` schemas to maximize read throughput.
-    * Implemented conditional routing using `when/otherwise`: records passing null/key validation are appended to live Bronze tables, while corrupt payloads route to `bronze_quarantine`.
+## 🛠️ Technology Stack
 
-### 2. Silver Layer (Transformation & Normalization)
-* **Goal:** Clean types, enforce constraints, and flatten complex structures for analytical readiness.
-* **Key Implementation:**
-  * Expanded comma-separated check-in strings into **13.3M individual timestamp events** using PySpark's `explode(split(...))`.
-  * Parsed string business categories into true Array Types (`category_array`) for optimized down-stream filtering.
-  * Applied precise timestamp casting and field renaming (`fans` --> `user_fans`).
-
-### 3. Gold Layer (Star Schema & Business Analytics)
-* **Goal:** Build high-performance analytical models optimized for Tableau and reporting.
-* **Key Implementation:**
-  * Built using pure **Spark SQL** with Common Table Expressions (CTEs).
-  * **Fan-Out Prevention:** Aggregated high-cardinality event tables (`checkin`, `tip`) down to unique lookup keys inside CTEs *before* joining them to the core `silver_review` fact table.
-  * **Data Integrity:** Applied `LEFT JOIN` boundaries starting from the review fact driver, ensuring zero transaction loss while preserving a exact 7,000,280 row match across both Gold targets.
+| Technology | Purpose |
+| :--- | :--- |
+| **Databricks Free Edition** | Cloud data engineering platform |
+| **Apache Spark / PySpark** | Distributed data processing |
+| **Spark SQL** | Analytical transformations |
+| **Delta Lake** | Transactional table storage |
+| **Unity Catalog** | Data governance and organization |
+| **Databricks Jobs** | Workflow orchestration |
+| **Git / GitHub** | Version control and project management |
 
 ---
 
-## 🚀 Performance & Optimization Engineering
+## 💡 Engineering Concepts Demonstrated
+- Medallion Architecture
+- Explicit schema enforcement
+- JSON ingestion and structured processing
+- Data validation and quarantine handling
+- PySpark transformations
+- Timestamp parsing and normalization
+- Array transformations using `SPLIT` and `EXPLODE`
+- SQL CTE-based pre-aggregation
+- `LEFT JOIN` and analytical fact modeling
+- Delta Lake table management
+- Data quality checks
+- Workflow dependencies and quality gates
+- Git-based Databricks job configuration
 
-Despite running on a single-node Community cluster over 10GB+ of raw JSON data, execution completed in **under 1 minute per notebook layer**:
+---
 
-1. **Explicit Schema Enforcement:** Prevented full data passes during ingestion, saving ~50% read overhead on multi-gigabyte review files.
-2. **Aggregated Joins over Direct Joins:** Pre-aggregating check-ins and tips inside CTEs prevented expensive network shuffles and memory spills during join execution.
-3. **Storage Maintenance:** Applied native Delta Lake optimizations:
+## ✅ Data Quality and Validation
+
+Dedicated SQL quality-check scripts are maintained under `tests/`.
+
+The validation process covers:
+- Record counts
+- Primary-key uniqueness
+- Required fields and null checks
+- Timestamp validity
+- Business-rule validation
+- Fact-table grain and uniqueness
+- Aggregation consistency
+
+### ⚠️ Known Source Data Exceptions
+Two source-data anomalies were identified and documented:
+1. **Negative review vote counts:** Five review records contain negative vote values in the original Yelp dataset. These values were preserved rather than silently modified.
+2. **Unmatched user references:** Thirty-three reviews reference user IDs that do not exist in the original user dataset. These reviews are retained, with unavailable user profile attributes represented as `NULL`.
+
+These exceptions are documented in the data catalog and accounted for in the quality-check results.
+
+---
+
+## ⚙️ Workflow Orchestration
+
+The complete pipeline is orchestrated using **Databricks Jobs**.
+
+The workflow contains **15 tasks**:
+1. Environment and catalog setup
+2. Five parallel Bronze ingestion tasks
+3. Five Silver transformation tasks
+4. Silver quality-check gate
+5. Two Gold table creation tasks
+6. Gold quality-check gate
+
+The Gold tasks execute only after the Silver quality checks succeed. Final Gold validation runs after both analytical tables are created.
+
+The workflow was manually executed, and all 15 tasks completed successfully.
+
+### 📄 Job Configuration
+The Databricks Job configuration is maintained in:
+`jobs/yelp_datalakehouse_job.yml`
+
+The configuration uses Git-based notebook references, allowing the workflow to retrieve notebooks from the GitHub repository.
+
+> **Prerequisite:** The Yelp Academic Dataset must already be downloaded and extracted into the configured Unity Catalog Volume before running the workflow.
+
+---
+
+## 📁 Repository Structure
+
+```text
+Yelp-Academic-Lakehouse/
+│
+├── assets/
+│   ├── architecture.png
+│   └── job.png
+│
+├── documents/
+│   └── data_catalog.md
+│
+├── jobs/
+│   ├── README.md
+│   └── yelp_datalakehouse_job.yml
+│
+├── notebooks/
+│   ├── 01_create_catalog_and_schemas.ipynb
+│   ├── 02_download_yelp_dataset.ipynb
+│   ├── bronze/
+│   ├── silver/
+│   └── gold/
+│
+├── tests/
+│   ├── silver_layer_qc.sql
+│   ├── gold_layer_qc.sql
+│   └── notebooks/
+│
+├── .gitignore
+├── LICENSE
+└── README.md
 ```
-    sql
-    OPTIMIZE main.yelp_lakehouse.gold_fact_business_performance;
-    VACUUM main.yelp_lakehouse.gold_fact_business_performance RETAIN 7 DAYS;
-```
-
 ---
 
 ## 👤 Author
+
+**Hruday Bhaskar Madanu**
 * LinkedIn: www.linkedin.com/in/hruday-bhaskar-madanu
 * GitHub: https://github.com/hruday-45
 

@@ -1,0 +1,112 @@
+resources:
+  jobs:
+    yelp_datalakehouse_job:
+      name: yelp_datalakehouse_job
+      git_source:
+        git_url: https://github.com/hruday-45/Yelp-Academic-Lakehouse
+        git_provider: gitHub
+        git_branch: main
+      tasks:
+        - task_key: Creating_catalogs_and_schemas
+          notebook_task:
+            notebook_path: notebooks/01_create_catalog_and_schemas.ipynb
+            source: GIT
+        - task_key: bronze_business
+          depends_on:
+            - task_key: Creating_catalogs_and_schemas
+          notebook_task:
+            notebook_path: notebooks/bronze/bronze_business.ipynb
+            source: GIT
+        - task_key: bronze_checkin
+          depends_on:
+            - task_key: Creating_catalogs_and_schemas
+          notebook_task:
+            notebook_path: notebooks/bronze/bronze_checkin.ipynb
+            source: GIT
+        - task_key: bronze_review
+          depends_on:
+            - task_key: Creating_catalogs_and_schemas
+          notebook_task:
+            notebook_path: notebooks/bronze/bronze_review.ipynb
+            source: GIT
+        - task_key: bronze_tip
+          depends_on:
+            - task_key: Creating_catalogs_and_schemas
+          notebook_task:
+            notebook_path: notebooks/bronze/bronze_tip.ipynb
+            source: GIT
+        - task_key: bronze_user
+          depends_on:
+            - task_key: Creating_catalogs_and_schemas
+          notebook_task:
+            notebook_path: notebooks/bronze/bronze_user.ipynb
+            source: GIT
+        - task_key: silver_business
+          depends_on:
+            - task_key: bronze_business
+          notebook_task:
+            notebook_path: notebooks/silver/silver_business.ipynb
+            source: GIT
+        - task_key: silver_checkin
+          depends_on:
+            - task_key: bronze_checkin
+          notebook_task:
+            notebook_path: notebooks/silver/silver_checkin.ipynb
+            source: GIT
+        - task_key: silver_review
+          depends_on:
+            - task_key: bronze_review
+          notebook_task:
+            notebook_path: notebooks/silver/silver_review.ipynb
+            source: GIT
+        - task_key: silver_tip
+          depends_on:
+            - task_key: bronze_tip
+          notebook_task:
+            notebook_path: notebooks/silver/silver_tip.ipynb
+            source: GIT
+        - task_key: silver_user
+          depends_on:
+            - task_key: bronze_user
+          notebook_task:
+            notebook_path: notebooks/silver/silver_user.ipynb
+            source: GIT
+        - task_key: fact_user_engagement
+          depends_on:
+            - task_key: silver_user
+            - task_key: silver_review
+            - task_key: silver_tip
+            - task_key: silver_layer_quality_checks
+          notebook_task:
+            notebook_path: notebooks/gold/fact_user_engagement.ipynb
+            source: GIT
+        - task_key: silver_layer_quality_checks
+          depends_on:
+            - task_key: silver_user
+            - task_key: silver_business
+            - task_key: silver_tip
+            - task_key: silver_review
+            - task_key: silver_checkin
+          notebook_task:
+            notebook_path: tests/notebooks/silver_layer_quality_checks.ipynb
+            source: GIT
+        - task_key: fact_business_performance
+          depends_on:
+            - task_key: silver_review
+            - task_key: silver_checkin
+            - task_key: silver_business
+            - task_key: silver_layer_quality_checks
+          notebook_task:
+            notebook_path: notebooks/gold/fact_business_performance.ipynb
+            source: GIT
+        - task_key: gold_layer_quality_checks
+          depends_on:
+            - task_key: fact_business_performance
+            - task_key: fact_user_engagement
+          notebook_task:
+            notebook_path: tests/notebooks/gold_layer_quality_checks.ipynb
+            source: GIT
+      queue:
+        enabled: true
+      performance_target: PERFORMANCE_OPTIMIZED
+      parent_path: /Workspace/Users/hrudaybhaskar45@gmail.com
